@@ -26,3 +26,17 @@ app:
   paiements:
     simulation: ${INSAF_PAIEMENTS_SIMULATION:false}
     autoriser-rds-test: ${INSAF_AUTORISER_RDS_TEST:false}
+
+  sms:
+    smpp:
+      host: ${SMPP_HOST:41.223.99.77}
+      port: ${SMPP_PORT:2775}
+      system-id: ${SMPP_SYSTEM_ID}
+      password: ${SMPP_PASSWORD}
+      sender-id: ${SMPP_SENDER_ID:INSAF}
+
+  otp:
+    expiration-minutes: 5
+    max-attempts: 5
+    resend-delay-seconds: 60
+
