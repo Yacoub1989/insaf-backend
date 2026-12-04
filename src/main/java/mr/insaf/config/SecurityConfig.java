@@ -143,7 +143,9 @@ public class SecurityConfig {
                     access.requestMatchers(
                             HttpMethod.POST,
                             "/api/auth/request-otp",
-                            "/api/auth/verify-otp"
+                            "/api/auth/verify-otp",
+                            "/api/auth/donateur/request-otp",
+                            "/api/auth/donateur/verify-otp"
                     ).permitAll();
 
                     // =====================================
@@ -233,6 +235,44 @@ public class SecurityConfig {
                             "/api/dons"
                     ).hasAnyRole("ADMIN", "MILITANT");
 
+
+                    // =====================================
+// ESPACE DONATEUR EXTERNE
+// =====================================
+
+                    access.requestMatchers(
+                            HttpMethod.GET,
+                            "/api/donateurs/me"
+                    ).hasRole("DONATEUR");
+
+                    access.requestMatchers(
+                            HttpMethod.PUT,
+                            "/api/donateurs/profil"
+                    ).hasRole("DONATEUR");
+
+                    access.requestMatchers(
+                            HttpMethod.POST,
+                            "/api/donateurs/documents",
+                            "/api/donateurs/soumettre"
+                    ).hasRole("DONATEUR");
+
+// =====================================
+// ADMINISTRATION DES DONATEURS
+// =====================================
+
+                    access.requestMatchers(
+                            HttpMethod.GET,
+                            "/api/admin/donateurs",
+                            "/api/admin/donateurs/**"
+                    ).hasRole("ADMIN");
+
+                    access.requestMatchers(
+                            HttpMethod.PUT,
+                            "/api/admin/donateurs/*/valider",
+                            "/api/admin/donateurs/*/rejeter"
+                    ).hasRole("ADMIN");
+
+
                     // Refuser toutes les autres requêtes
                     access.anyRequest().denyAll();
                 });
@@ -285,7 +325,7 @@ public class SecurityConfig {
         );
 
         config.setAllowedMethods(
-                List.of("GET", "POST", "OPTIONS")
+                List.of("GET", "POST", "PUT", "OPTIONS")
         );
 
         config.setAllowedHeaders(

@@ -13,6 +13,12 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 12MB
+
 management:
   endpoints:
     web:
@@ -26,6 +32,11 @@ app:
   paiements:
     simulation: ${INSAF_PAIEMENTS_SIMULATION:false}
     autoriser-rds-test: ${INSAF_AUTORISER_RDS_TEST:false}
+
+  aws:
+    s3:
+      bucket: ${INSAF_S3_BUCKET:insaf-documents-prives}
+      region: ${INSAF_AWS_REGION:eu-north-1}
 
   sms:
     smpp:
