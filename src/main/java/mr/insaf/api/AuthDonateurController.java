@@ -11,6 +11,8 @@ import mr.insaf.auth.AuthenticatedUser;
 import mr.insaf.service.sms.OtpDonateurService;
 import mr.insaf.service.sms.OtpDonateurVerificationService;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 
 import org.springframework.security.authentication
@@ -36,6 +38,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthDonateurController {
 
     private final OtpDonateurService otpService;
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(
+                    DonateurExterneController.class
+            );
 
     private final OtpDonateurVerificationService
             verificationService;
@@ -90,6 +97,11 @@ public class AuthDonateurController {
     public RequestOtpResponse demanderOtp(
             @Valid @RequestBody RequestOtpInput input
     ) {
+
+
+        logger.info(
+                "SOUMISSION - Entree dans le service authcontroller : {}",1
+        );
 
         String reference = otpService.demanderOtp(
                 input.telephone()

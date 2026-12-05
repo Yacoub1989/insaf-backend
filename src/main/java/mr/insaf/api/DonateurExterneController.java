@@ -10,6 +10,8 @@ import mr.insaf.model.DonateurExterne;
 import mr.insaf.model.StatutVerificationDonateur;
 import mr.insaf.service.DonateurExterneService;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -24,6 +26,11 @@ public class DonateurExterneController {
     private final CurrentUserService currentUser;
 
     private final DonateurExterneService service;
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(
+                    DonateurExterneController.class
+            );
 
     public DonateurExterneController(
             CurrentUserService currentUser,
@@ -153,8 +160,16 @@ public class DonateurExterneController {
 
     @PostMapping("/soumettre")
     public ProfilResponse soumettreDossier() {
+        logger.info(
+                "SOUMISSION - Entree dans le service 1 : {}",1
+        );
 
         Long donateurId = requireDonateurId();
+
+        logger.info(
+                "SOUMISSION - Entree dans le service : {}",
+                donateurId
+        );
 
         return convertir(
                 service.soumettreDossier(donateurId)
