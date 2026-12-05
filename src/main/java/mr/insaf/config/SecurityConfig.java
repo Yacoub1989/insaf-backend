@@ -2,6 +2,7 @@
 package mr.insaf.config;
 
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletResponse;
 import mr.insaf.auth.MembershipSecurityConfigurer;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -206,23 +207,36 @@ public class SecurityConfig {
                     // DONS DU MILITANT
                     // =====================================
 
+                    // =====================================
+// DONS DES MILITANTS ET DONATEURS
+// =====================================
+
                     access.requestMatchers(
                             HttpMethod.GET,
                             "/api/mes-dons",
                             "/api/mes-dons/paiements",
-                            "/api/mes-dons/paiements/*",
-                            "/api/dons/mes-dons"
-                    ).hasRole("MILITANT");
+                            "/api/mes-dons/paiements/*"
+                    ).hasAnyRole("MILITANT", "DONATEUR");
 
                     access.requestMatchers(
                             HttpMethod.POST,
                             "/api/mes-dons",
                             "/api/mes-dons/paiements"
+                    ).hasAnyRole("MILITANT", "DONATEUR");
+
+// Ancienne route réservée aux militants
+                    access.requestMatchers(
+                            HttpMethod.GET,
+                            "/api/dons/mes-dons"
                     ).hasRole("MILITANT");
 
                     // =====================================
                     // ADMINISTRATION DES DONS
                     // =====================================
+
+                    // =====================================
+// ADMINISTRATION DES DONS
+// =====================================
 
                     access.requestMatchers(
                             HttpMethod.GET,
@@ -231,9 +245,15 @@ public class SecurityConfig {
                     ).hasRole("ADMIN");
 
                     access.requestMatchers(
+                            HttpMethod.PUT,
+                            "/api/admin/dons/*/valider",
+                            "/api/admin/dons/*/rejeter"
+                    ).hasRole("ADMIN");
+
+                    access.requestMatchers(
                             HttpMethod.POST,
                             "/api/dons"
-                    ).hasAnyRole("ADMIN", "MILITANT");
+                    ).denyAll();
 
 
                     // =====================================
@@ -294,21 +314,17 @@ public class SecurityConfig {
 
         // Déconnexion et destruction de la session
         http.logout(logout -> logout
-
                 .logoutUrl("/api/auth/logout")
-
                 .invalidateHttpSession(true)
-
                 .clearAuthentication(true)
-
                 .deleteCookies("JSESSIONID")
-
                 .logoutSuccessHandler(
                         (request, response, authentication) ->
                                 response.setStatus(
                                         HttpStatus.NO_CONTENT.value()
                                 )
                 )
+                .permitAll()
         );
 
         return http.build();

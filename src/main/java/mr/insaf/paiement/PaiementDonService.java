@@ -1,31 +1,43 @@
 package mr.insaf.paiement;
 
 import mr.insaf.auth.CurrentUserService;
-import mr.insaf.repository.DonRepository;
+import mr.insaf.auth.AuthenticatedUser;
 
+import mr.insaf.model.StatutValidationDon;
+
+import mr.insaf.repository.DonRepository;
+import mr.insaf.repository.DonateurExterneRepository;
 import mr.insaf.repository.TransactionDonRepository;
+
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.UUID;
-
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import java.util.List;
 
 @Service
 public class PaiementDonService {
 
     private final CurrentUserService currentUser;
+
     private final DonRepository dons;
+
     private final TransactionDonRepository transactions;
+
+    private final DonateurExterneRepository donateurs;
+
+    private final BigDecimal seuilValidation;
 
     private final Map<OperateurPaiement, ClientPaiement> clients =
             new EnumMap<>(OperateurPaiement.class);
@@ -34,13 +46,20 @@ public class PaiementDonService {
             CurrentUserService currentUser,
             DonRepository dons,
             TransactionDonRepository transactions,
+            DonateurExterneRepository donateurs,
             ObjectProvider<BankilyClient> bankily,
             ObjectProvider<SedadClient> sedad,
-            ObjectProvider<MasrviClient> masrvi
+            ObjectProvider<MasrviClient> masrvi,
+
+            @Value("${app.dons.seuil-validation:100000}")
+            BigDecimal seuilValidation
     ) {
+
         this.currentUser = currentUser;
         this.dons = dons;
         this.transactions = transactions;
+        this.donateurs = donateurs;
+        this.seuilValidation = seuilValidation;
 
         bankily.ifAvailable(c ->
                 clients.put(OperateurPaiement.BANKILY, c));
@@ -70,36 +89,88 @@ public class PaiementDonService {
             OperateurPaiement operateur,
             UUID idempotence
     ) {
-        Long militantId = militant();
+
+        AuthenticatedUser user = utilisateurAutorise();
+
+        Long militantId = user.militantId();
+
+        Long donateurId = user.donateurId();
 
         if (donId == null || donId <= 0
-                || operateur == null || idempotence == null) {
+                || operateur == null
+                || idempotence == null) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Demande de paiement invalide"
             );
         }
 
+        // Vérifier le dossier du donateur externe
+        // avec verrouillage pendant le paiement.
+
+        if (donateurId != null) {
+
+            var donateur = donateurs
+                    .findByIdForUpdate(donateurId)
+                    .orElseThrow(() ->
+                            new ResponseStatusException(
+                                    HttpStatus.NOT_FOUND,
+                                    "Donateur introuvable"
+                            ));
+
+            if (!donateur.estValide()) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Le dossier du donateur doit être validé"
+                );
+            }
+        }
+
         // Verrouiller le don et vérifier son propriétaire.
-        var don = dons.verrouiller(donId, militantId)
-                .orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "Don introuvable"
-                        ));
+
+        var don = (
+                militantId != null
+                        ? dons.verrouiller(
+                        donId,
+                        militantId
+                )
+                        : dons.verrouillerDonateur(
+                        donId,
+                        donateurId
+                )
+        ).orElseThrow(() ->
+                new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Don introuvable"
+                ));
 
         String cle = idempotence.toString();
 
-        // Une clé déjà utilisée doit correspondre
-        // exactement à la même demande.
-        var existante = transactions
-                .findByMilitantIdAndCleIdempotence(militantId, cle);
+        // Vérifier l'idempotence.
+
+        var existante = militantId != null
+
+                ? transactions
+                .findByMilitantIdAndCleIdempotence(
+                        militantId,
+                        cle
+                )
+
+                : transactions
+                .findByDonateurIdAndCleIdempotence(
+                        donateurId,
+                        cle
+                );
 
         if (existante.isPresent()) {
+
             var t = existante.get();
 
             if (!donId.equals(t.donId)
                     || t.operateur != operateur) {
+
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
                         "Clé d'idempotence déjà utilisée"
@@ -109,27 +180,97 @@ public class PaiementDonService {
             return vue(t);
         }
 
-        if (!"EN_ATTENTE".equals(don.statut)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Ce don n'est plus en attente"
-            );
-        }
+        // Vérifier le montant.
 
         if (don.montant == null
                 || don.montant.signum() <= 0
                 || don.montant.scale() > 2) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Montant du don invalide"
             );
         }
 
-        // Pour l'instant, seuls les simulateurs
+        // Vérifier la validation administrative.
+
+        if (don.statutValidation ==
+                StatutValidationDon.REJETE) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Ce don a été rejeté par l'administrateur"
+            );
+        }
+
+        if (don.statutValidation ==
+                StatutValidationDon.EN_ATTENTE_VALIDATION) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Ce don est en attente de validation administrative"
+            );
+        }
+
+        if (!don.estPaiementAutorise()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Le paiement de ce don n'est pas autorisé"
+            );
+        }
+
+        // Contrôle supplémentaire du seuil.
+
+        if (don.montant.compareTo(seuilValidation) > 0
+                && (
+                don.statutValidation !=
+                        StatutValidationDon.VALIDE
+                        || don.validePar == null
+                        || don.dateValidation == null
+        )) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Une validation administrative est obligatoire"
+            );
+        }
+
+        // Vérifier que le don n'a pas déjà été payé.
+
+        if (!"EN_ATTENTE".equals(don.statut)
+                || don.referencePaiement != null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Ce don n'est plus disponible au paiement"
+            );
+        }
+
+        // Vérifier l'absence d'une transaction active.
+
+        if (transactions.existsByDonIdAndStatutIn(
+                donId,
+                List.of(
+                        StatutPaiement.INITIE,
+                        StatutPaiement.EN_ATTENTE,
+                        StatutPaiement.CONFIRME
+                )
+        )) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Une transaction existe déjà pour ce don"
+            );
+        }
+
+        // Pour le moment, seuls les simulateurs
         // sont autorisés.
+
         ClientPaiement client = clients.get(operateur);
 
         if (!(client instanceof SimulationPaiement.Simulateur)) {
+
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Opérateur indisponible"
@@ -139,20 +280,33 @@ public class PaiementDonService {
         TransactionDon paiement = new TransactionDon();
 
         paiement.reference = UUID.randomUUID().toString();
+
         paiement.donId = donId;
+
         paiement.militantId = militantId;
+
+        paiement.donateurId = donateurId;
+
         paiement.montant = don.montant;
+
         paiement.devise = "MRU";
+
         paiement.operateur = operateur;
+
         paiement.statut = StatutPaiement.INITIE;
+
         paiement.cleIdempotence = cle;
+
         paiement.simule = true;
+
         paiement.creeLe = Instant.now();
+
         paiement.modifieLe = paiement.creeLe;
 
         transactions.saveAndFlush(paiement);
 
-        // Simulation : confirmation automatique.
+        // Initiation du paiement.
+
         var resultat = client.initier(
                 new ClientPaiement.Demande(
                         paiement.reference,
@@ -162,15 +316,23 @@ public class PaiementDonService {
         );
 
         // Vérifier la cohérence du résultat.
+
         if (resultat == null
                 || resultat.operateur() != operateur
-                || !paiement.reference.equals(resultat.reference())
-                || !paiement.devise.equals(resultat.devise())
+                || !paiement.reference.equals(
+                resultat.reference()
+        )
+                || !paiement.devise.equals(
+                resultat.devise()
+        )
                 || resultat.montant() == null
-                || paiement.montant.compareTo(resultat.montant()) != 0
+                || paiement.montant.compareTo(
+                resultat.montant()
+        ) != 0
                 || resultat.referenceOperateur() == null
                 || resultat.referenceOperateur().isBlank()
                 || resultat.statut() == null) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "Résultat de paiement incompatible"
@@ -181,6 +343,7 @@ public class PaiementDonService {
                 resultat.referenceOperateur();
 
         paiement.statut = resultat.statut();
+
         paiement.modifieLe = Instant.now();
 
         if (paiement.statut == StatutPaiement.CONFIRME) {
@@ -188,28 +351,44 @@ public class PaiementDonService {
             paiement.confirmeLe = paiement.modifieLe;
 
             don.statut = "CONFIRME";
+
             don.referencePaiement = paiement.reference;
 
-        } else if (paiement.statut == StatutPaiement.ECHOUE
-                || paiement.statut == StatutPaiement.ANNULE) {
+        } else if (
+                paiement.statut == StatutPaiement.ECHOUE
+                        || paiement.statut == StatutPaiement.ANNULE
+        ) {
 
             don.statut = "EN_ATTENTE";
         }
 
         transactions.save(paiement);
+
         dons.save(don);
 
         return vue(paiement);
     }
 
+    @Transactional(readOnly = true)
     public Vue consulter(String reference) {
-        Long militantId = militant();
 
-        return transactions
+        AuthenticatedUser user = utilisateurAutorise();
+
+        var resultat = user.militantId() != null
+
+                ? transactions
                 .findByReferenceAndMilitantId(
                         reference,
-                        militantId
+                        user.militantId()
                 )
+
+                : transactions
+                .findByReferenceAndDonateurId(
+                        reference,
+                        user.donateurId()
+                );
+
+        return resultat
                 .map(PaiementDonService::vue)
                 .orElseThrow(() ->
                         new ResponseStatusException(
@@ -217,20 +396,32 @@ public class PaiementDonService {
                         ));
     }
 
-    private Long militant() {
+    private AuthenticatedUser utilisateurAutorise() {
+
         var user = currentUser.requireUser();
 
-        if (!user.roles().contains("MILITANT")
-                || user.militantId() == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN
-            );
+        if (user.roles().contains("MILITANT")
+                && user.militantId() != null
+                && user.donateurId() == null) {
+
+            return user;
         }
 
-        return user.militantId();
+        if (user.roles().contains("DONATEUR")
+                && user.donateurId() != null
+                && user.militantId() == null) {
+
+            return user;
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.FORBIDDEN,
+                "Utilisateur non autorisé"
+        );
     }
 
     private static Vue vue(TransactionDon p) {
+
         return new Vue(
                 p.reference,
                 p.donId,
@@ -250,12 +441,16 @@ public class PaiementDonService {
             boolean pageSuivante
     ) {}
 
+    @Transactional(readOnly = true)
+    public Historique historique(
+            int numero,
+            int taille
+    ) {
 
-    public Historique historique(int numero, int taille) {
-
-        Long militantId = militant();
+        AuthenticatedUser user = utilisateurAutorise();
 
         if (numero < 0 || taille < 1 || taille > 100) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Pagination invalide"
@@ -272,9 +467,17 @@ public class PaiementDonService {
                 )
         );
 
-        var resultat = transactions
+        var resultat = user.militantId() != null
+
+                ? transactions
                 .findByMilitantIdOrderByCreeLeDesc(
-                        militantId,
+                        user.militantId(),
+                        pagination
+                )
+
+                : transactions
+                .findByDonateurIdOrderByCreeLeDesc(
+                        user.donateurId(),
                         pagination
                 );
 
@@ -287,5 +490,4 @@ public class PaiementDonService {
                 resultat.hasNext()
         );
     }
-
 }

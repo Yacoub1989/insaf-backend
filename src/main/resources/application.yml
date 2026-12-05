@@ -28,6 +28,8 @@ app:
   cors-origin: ${CORS_ORIGIN:http://localhost:5173}
   database-auth:
     enabled: ${INSAF_DATABASE_AUTH_ENABLED:false}
+  dons:
+    seuil-validation: ${INSAF_DONS_SEUIL_VALIDATION:100000}
 
   paiements:
     simulation: ${INSAF_PAIEMENTS_SIMULATION:false}

@@ -14,6 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import mr.insaf.model.StatutValidationDon;
+import java.time.LocalDateTime;
+
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -44,7 +47,12 @@ public class AdminDonService {
             String statut,
             String description,
             Long militantId,
-            String referencePaiement
+            String referencePaiement,
+            Long donateurId,
+            StatutValidationDon statutValidation,
+            Long validePar,
+            LocalDateTime dateValidation,
+            String motifRejet
     ) {}
 
     public record PageDons(
@@ -195,7 +203,12 @@ public class AdminDonService {
                 d.getStatut(),
                 d.getDescription(),
                 d.getMilitantId(),
-                d.getReferencePaiement()
+                d.getReferencePaiement(),
+                d.getDonateurId(),
+                d.getStatutValidation(),
+                d.getValidePar(),
+                d.getDateValidation(),
+                d.getMotifRejet()
         );
     }
 
@@ -214,5 +227,189 @@ public class AdminDonService {
                 t.creeLe,
                 t.confirmeLe
         );
+    }
+
+    private static DonVue vueDon(Don d) {
+
+        return new DonVue(
+                d.id,
+                d.nomDonateur,
+                d.montant,
+                d.statut,
+                d.description,
+                d.militant != null
+                        ? d.militant.id : null,
+                d.referencePaiement,
+                d.donateur != null
+                        ? d.donateur.getId() : null,
+                d.statutValidation,
+                d.validePar,
+                d.dateValidation,
+                d.motifRejet
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public PageDons listerDonsEnAttente(
+            int page,
+            int taille
+    ) {
+
+        administrateur();
+
+        verifierPagination(page, taille);
+
+        var resultat = dons.findByStatutValidation(
+                StatutValidationDon.EN_ATTENTE_VALIDATION,
+                PageRequest.of(
+                        page,
+                        taille,
+                        Sort.by(Sort.Direction.DESC, "id")
+                )
+        );
+
+        return new PageDons(
+                resultat.getContent()
+                        .stream()
+                        .filter(d -> "EN_ATTENTE".equals(d.statut)
+                                && d.referencePaiement == null)
+                        .map(AdminDonService::vueDon)
+                        .toList(),
+                page,
+                resultat.hasNext()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public DonVue recupererDon(Long donId) {
+
+        administrateur();
+
+        Don don = dons.findById(donId)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Don introuvable"
+                        )
+                );
+
+        return vueDon(don);
+    }
+
+    @Transactional
+    public DonVue validerDon(Long donId) {
+
+        Long administrateurId = recupererAdministrateurId();
+
+        Don don = dons.findByIdForUpdate(donId)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Don introuvable"
+                        )
+                );
+
+        verifierDonEnAttente(don);
+
+        don.statutValidation = StatutValidationDon.VALIDE;
+
+        don.validePar = administrateurId;
+
+        don.dateValidation = LocalDateTime.now();
+
+        don.motifRejet = null;
+
+        return vueDon(dons.saveAndFlush(don));
+    }
+
+    @Transactional
+    public DonVue rejeterDon(
+            Long donId,
+            String motif
+    ) {
+
+        Long administrateurId = recupererAdministrateurId();
+
+        if (motif == null
+                || motif.isBlank()
+                || motif.trim().length() > 500) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Motif de rejet invalide"
+            );
+        }
+
+        Don don = dons.findByIdForUpdate(donId)
+                .orElseThrow(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Don introuvable"
+                        )
+                );
+
+        verifierDonEnAttente(don);
+
+        don.statutValidation = StatutValidationDon.REJETE;
+
+        don.validePar = administrateurId;
+
+        don.dateValidation = LocalDateTime.now();
+
+        don.motifRejet = motif.trim();
+
+        return vueDon(dons.saveAndFlush(don));
+    }
+
+    private void verifierDonEnAttente(Don don) {
+
+        if (don.statutValidation !=
+                StatutValidationDon.EN_ATTENTE_VALIDATION) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Ce don n'est pas en attente de validation"
+            );
+        }
+
+        if (!"EN_ATTENTE".equals(don.statut)
+                || don.referencePaiement != null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Ce don possède déjà un paiement "
+                            + "ou n'est plus en attente"
+            );
+        }
+    }
+
+    private Long recupererAdministrateurId() {
+
+        administrateur();
+
+        var user = currentUser.requireUser();
+
+        String subject = user.subject();
+
+        if (subject == null
+                || !subject.startsWith("db:")) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Administrateur non reconnu"
+            );
+        }
+
+        try {
+
+            return Long.parseLong(subject.substring(3));
+
+        } catch (NumberFormatException e) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Identifiant administrateur invalide"
+            );
+        }
     }
 }

@@ -1,4 +1,3 @@
-
 package mr.insaf.paiement;
 
 import jakarta.persistence.*;
@@ -16,8 +15,11 @@ public class TransactionDon {
     @Column(nullable = false, length = 36, unique = true)
     public String reference;
 
-    @Column(name = "militant_id", nullable = false)
+    @Column(name = "militant_id")
     public Long militantId;
+
+    @Column(name = "donateur_id")
+    public Long donateurId;
 
     @Column(name = "don_id", nullable = false)
     public Long donId;
