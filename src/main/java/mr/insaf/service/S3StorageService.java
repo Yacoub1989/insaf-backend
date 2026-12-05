@@ -13,6 +13,12 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.ServerSideEncryption;
 import software.amazon.awssdk.core.exception.SdkException;
 
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+
 import java.io.IOException;
 import java.util.UUID;
 
@@ -33,6 +39,11 @@ public class S3StorageService {
         this.s3Client = s3Client;
         this.bucket = bucket;
     }
+
+    public record DocumentS3(
+            byte[] contenu,
+            String contentType
+    ) {}
 
     public String enregistrerDocument(
             Long donateurId,
@@ -167,5 +178,75 @@ public class S3StorageService {
                 HttpStatus.BAD_REQUEST,
                 "Seules les images JPEG et PNG sont autorisées"
         );
+    }
+
+    public DocumentS3 recupererDocument(String key) {
+
+        if (key == null || key.isBlank()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Document introuvable"
+            );
+        }
+
+        if (!key.startsWith("donateurs/")) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Accès au document interdit"
+            );
+        }
+
+        try {
+
+            GetObjectRequest request =
+                    GetObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(key)
+                            .build();
+
+            ResponseBytes<GetObjectResponse> response =
+                    s3Client.getObjectAsBytes(request);
+
+            String contentType =
+                    response.response().contentType();
+
+            if (!"image/jpeg".equals(contentType)
+                    && !"image/png".equals(contentType)) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                        "Format du document non autorisé"
+                );
+            }
+
+            return new DocumentS3(
+                    response.asByteArray(),
+                    contentType
+            );
+
+        } catch (S3Exception e) {
+
+            if (e.statusCode() == 404) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Document introuvable"
+                );
+            }
+
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Impossible de récupérer le document"
+            );
+
+        } catch (SdkException e) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Service de stockage indisponible"
+            );
+        }
     }
 }
