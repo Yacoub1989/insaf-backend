@@ -292,6 +292,14 @@ public class SecurityConfig {
                             "/api/admin/donateurs/*/rejeter"
                     ).hasRole("ADMIN");
 
+                    // =====================================
+// TABLEAU DE BORD ADMINISTRATEUR
+// =====================================
+
+                    access.requestMatchers(
+                            HttpMethod.GET,
+                            "/api/admin/dashboard"
+                    ).hasRole("ADMIN");
 
                     // Refuser toutes les autres requêtes
                     access.anyRequest().denyAll();
