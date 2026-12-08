@@ -11,8 +11,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDateTime;
-
 @Service
 public class AdminDonateurService {
 
@@ -28,6 +26,10 @@ public class AdminDonateurService {
         this.storageService = storageService;
     }
 
+    // ==========================================
+    // LISTER LES DONATEURS
+    // ==========================================
+
     @Transactional(readOnly = true)
     public Page<DonateurExterne> lister(
             StatutVerificationDonateur statut,
@@ -35,6 +37,7 @@ public class AdminDonateurService {
     ) {
 
         if (statut == null) {
+
             return repository.findAll(pageable);
         }
 
@@ -44,8 +47,14 @@ public class AdminDonateurService {
         );
     }
 
+    // ==========================================
+    // CONSULTER UN DONATEUR
+    // ==========================================
+
     @Transactional(readOnly = true)
-    public DonateurExterne recuperer(Long donateurId) {
+    public DonateurExterne recuperer(
+            Long donateurId
+    ) {
 
         return repository.findById(donateurId)
                 .orElseThrow(() ->
@@ -56,113 +65,17 @@ public class AdminDonateurService {
                 );
     }
 
-    @Transactional
-    public DonateurExterne valider(
-            Long donateurId,
-            Long administrateurId
-    ) {
-
-        DonateurExterne donateur =
-                recupererPourModification(donateurId);
-
-        verifierDossierEnAttente(donateur);
-
-        if (!donateur.dossierComplet()) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Le dossier est incomplet"
-            );
-        }
-
-        donateur.setStatutVerification(
-                StatutVerificationDonateur.VALIDE
-        );
-
-        donateur.setValidePar(administrateurId);
-
-        donateur.setDateValidation(
-                LocalDateTime.now()
-        );
-
-        donateur.setMotifRejet(null);
-
-        return repository.saveAndFlush(donateur);
-    }
-
-    @Transactional
-    public DonateurExterne rejeter(
-            Long donateurId,
-            Long administrateurId,
-            String motif
-    ) {
-
-        if (motif == null
-                || motif.isBlank()
-                || motif.trim().length() > 500) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Le motif de rejet est obligatoire "
-                            + "et limité à 500 caractères"
-            );
-        }
-
-        DonateurExterne donateur =
-                recupererPourModification(donateurId);
-
-        verifierDossierEnAttente(donateur);
-
-        donateur.setStatutVerification(
-                StatutVerificationDonateur.REJETE
-        );
-
-        donateur.setMotifRejet(motif.trim());
-
-        donateur.setValidePar(administrateurId);
-
-        donateur.setDateValidation(
-                LocalDateTime.now()
-        );
-
-        return repository.saveAndFlush(donateur);
-    }
-
-    private DonateurExterne recupererPourModification(
-            Long donateurId
-    ) {
-
-        return repository.findByIdForUpdate(donateurId)
-                .orElseThrow(() ->
-                        new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "Donateur introuvable"
-                        )
-                );
-    }
-
-    private void verifierDossierEnAttente(
-            DonateurExterne donateur
-    ) {
-
-        if (donateur.getStatutVerification()
-                != StatutVerificationDonateur
-                .EN_ATTENTE_VALIDATION) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Ce dossier n'est pas en attente "
-                            + "de validation"
-            );
-        }
-    }
+    // ==========================================
+    // CONSULTER UNE PIECE D'IDENTITE
+    // ==========================================
 
     public S3StorageService.DocumentS3 recupererDocument(
             Long donateurId,
             String face
     ) {
 
-        DonateurExterne donateur = recuperer(donateurId);
+        DonateurExterne donateur =
+                recuperer(donateurId);
 
         String key = switch (face) {
 
@@ -186,6 +99,9 @@ public class AdminDonateurService {
                     "Document introuvable"
             );
         }
+
+        // Vérifier que le document appartient
+        // effectivement au donateur.
 
         if (!key.startsWith(
                 "donateurs/" + donateurId + "/"

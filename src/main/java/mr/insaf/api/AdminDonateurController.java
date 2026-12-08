@@ -1,28 +1,27 @@
 package mr.insaf.api;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
-
 import mr.insaf.auth.CurrentUserService;
 import mr.insaf.model.DonateurExterne;
 import mr.insaf.model.StatutVerificationDonateur;
 import mr.insaf.service.AdminDonateurService;
+import mr.insaf.service.S3StorageService;
+
+import org.springframework.beans.factory.annotation.Value;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
-
-import mr.insaf.service.S3StorageService;
-
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.CacheControl;
 
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @RestController
@@ -33,35 +32,73 @@ public class AdminDonateurController {
 
     private final CurrentUserService currentUser;
 
+    private final BigDecimal seuilValidation;
+
     public AdminDonateurController(
             AdminDonateurService service,
-            CurrentUserService currentUser
+            CurrentUserService currentUser,
+
+            @Value("${app.dons.seuil-validation:100000}")
+            BigDecimal seuilValidation
     ) {
+
         this.service = service;
         this.currentUser = currentUser;
+        this.seuilValidation = seuilValidation;
+
+        if (seuilValidation.signum() <= 0) {
+
+            throw new IllegalArgumentException(
+                    "Seuil de validation invalide"
+            );
+        }
     }
 
-    public record RejetInput(
-
-            @NotBlank
-            @Size(max = 500)
-            String motif
-
-    ) {}
+    // ==========================================
+    // REPONSE DONATEUR
+    // ==========================================
 
     public record DonateurResponse(
+
             Long id,
+
             String telephone,
+
             String nni,
+
             String nom,
+
             String prenom,
+
             boolean rectoDisponible,
+
             boolean versoDisponible,
+
             StatutVerificationDonateur statutVerification,
+
             String motifRejet,
+
             Long validePar,
-            LocalDateTime dateValidation
+
+            LocalDateTime dateValidation,
+
+            boolean dossierComplet,
+
+            boolean peutFaireUnDon,
+
+            boolean peutFaireUnDonSuperieurAuSeuil,
+
+            BigDecimal seuilValidationDon,
+
+            LocalDateTime createdAt,
+
+            LocalDateTime updatedAt
+
     ) {}
+
+    // ==========================================
+    // LISTER LES DONATEURS
+    // ==========================================
 
     @GetMapping
     public Page<DonateurResponse> lister(
@@ -80,6 +117,7 @@ public class AdminDonateurController {
         requireAdministrateurId();
 
         if (page < 0 || size < 1 || size > 100) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Pagination invalide"
@@ -96,6 +134,10 @@ public class AdminDonateurController {
                 .map(this::convertir);
     }
 
+    // ==========================================
+    // CONSULTER UN DONATEUR
+    // ==========================================
+
     @GetMapping("/{id}")
     public DonateurResponse recuperer(
             @PathVariable Long id
@@ -103,103 +145,14 @@ public class AdminDonateurController {
 
         requireAdministrateurId();
 
-        return convertir(service.recuperer(id));
-    }
-
-    @PutMapping("/{id}/valider")
-    public DonateurResponse valider(
-            @PathVariable Long id
-    ) {
-
-        Long administrateurId =
-                requireAdministrateurId();
-
         return convertir(
-                service.valider(id, administrateurId)
+                service.recuperer(id)
         );
     }
 
-    @PutMapping("/{id}/rejeter")
-    public DonateurResponse rejeter(
-
-            @PathVariable Long id,
-
-            @Valid @RequestBody RejetInput input
-
-    ) {
-
-        Long administrateurId =
-                requireAdministrateurId();
-
-        return convertir(
-                service.rejeter(
-                        id,
-                        administrateurId,
-                        input.motif()
-                )
-        );
-    }
-
-    private Long requireAdministrateurId() {
-
-        var user = currentUser.requireUser();
-
-        if (!user.roles().contains("ADMIN")) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN
-            );
-        }
-
-        String subject = user.subject();
-
-        if (subject == null
-                || !subject.startsWith("db:")) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Administrateur non identifié"
-            );
-        }
-
-        try {
-
-            return Long.parseLong(
-                    subject.substring(3)
-            );
-
-        } catch (NumberFormatException e) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Identifiant administrateur invalide"
-            );
-        }
-    }
-
-    private DonateurResponse convertir(
-            DonateurExterne donateur
-    ) {
-
-        return new DonateurResponse(
-                donateur.getId(),
-                donateur.getTelephone(),
-                donateur.getNni(),
-                donateur.getNom(),
-                donateur.getPrenom(),
-                disponible(donateur.getCarteIdentiteRecto()),
-                disponible(donateur.getCarteIdentiteVerso()),
-                donateur.getStatutVerification(),
-                donateur.getMotifRejet(),
-                donateur.getValidePar(),
-                donateur.getDateValidation()
-        );
-    }
-
-    private boolean disponible(String valeur) {
-
-        return valeur != null && !valeur.isBlank();
-    }
+    // ==========================================
+    // CONSULTER UNE PIECE D'IDENTITE
+    // ==========================================
 
     @GetMapping("/{id}/documents/{face}")
     public ResponseEntity<byte[]> recupererDocument(
@@ -227,7 +180,9 @@ public class AdminDonateurController {
                         document.contenu().length
                 )
 
-                .cacheControl(CacheControl.noStore())
+                .cacheControl(
+                        CacheControl.noStore()
+                )
 
                 .header(
                         HttpHeaders.CONTENT_DISPOSITION,
@@ -240,5 +195,109 @@ public class AdminDonateurController {
                 )
 
                 .body(document.contenu());
+    }
+
+    // ==========================================
+    // VERIFIER L'ADMINISTRATEUR CONNECTE
+    // ==========================================
+
+    private Long requireAdministrateurId() {
+
+        var user = currentUser.requireUser();
+
+        if (!user.roles().contains("ADMIN")) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN
+            );
+        }
+
+        String subject = user.subject();
+
+        if (subject == null
+                || !subject.startsWith("db:")) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Administrateur non identifié"
+            );
+        }
+
+        try {
+
+            Long administrateurId =
+                    Long.parseLong(
+                            subject.substring(3)
+                    );
+
+            if (administrateurId <= 0) {
+
+                throw new NumberFormatException();
+            }
+
+            return administrateurId;
+
+        } catch (NumberFormatException e) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Identifiant administrateur invalide"
+            );
+        }
+    }
+
+    // ==========================================
+    // CONVERSION DE L'ENTITE EN DTO
+    // ==========================================
+
+    private DonateurResponse convertir(
+            DonateurExterne donateur
+    ) {
+
+        return new DonateurResponse(
+
+                donateur.getId(),
+
+                donateur.getTelephone(),
+
+                donateur.getNni(),
+
+                donateur.getNom(),
+
+                donateur.getPrenom(),
+
+                disponible(
+                        donateur.getCarteIdentiteRecto()
+                ),
+
+                disponible(
+                        donateur.getCarteIdentiteVerso()
+                ),
+
+                donateur.getStatutVerification(),
+
+                donateur.getMotifRejet(),
+
+                donateur.getValidePar(),
+
+                donateur.getDateValidation(),
+
+                donateur.dossierComplet(),
+
+                donateur.peutFaireUnDonSimple(),
+
+                donateur.peutFaireUnDonSuperieurAuSeuil(),
+
+                seuilValidation,
+
+                donateur.getCreatedAt(),
+
+                donateur.getUpdatedAt()
+        );
+    }
+
+    private boolean disponible(String valeur) {
+
+        return valeur != null && !valeur.isBlank();
     }
 }

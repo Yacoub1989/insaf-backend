@@ -161,60 +161,73 @@ public class DashboardRepository {
     // DONATEURS EXTERNES
     // ==========================================
 
+// ==========================================
+// DONATEURS EXTERNES
+// ==========================================
+
     public long nombreDonateurs() {
 
         return nombre("""
-            SELECT COUNT(*)
-            FROM donateur_externe
-            """);
+        SELECT COUNT(*)
+        FROM donateur_externe
+        """);
     }
 
-    public long nombreDonateursValides() {
+    public long nombreDonateursComplets() {
 
         return nombre("""
-            SELECT COUNT(*)
-            FROM donateur_externe
-            WHERE statut_verification = 'VALIDE'
-            """);
-    }
-
-    public long nombreDonateursEnAttente() {
-
-        return nombre("""
-            SELECT COUNT(*)
-            FROM donateur_externe
-            WHERE statut_verification =
-                  'EN_ATTENTE_VALIDATION'
-            """);
-    }
-
-    public long nombreDonateursRejetes() {
-
-        return nombre("""
-            SELECT COUNT(*)
-            FROM donateur_externe
-            WHERE statut_verification = 'REJETE'
-            """);
+        SELECT COUNT(*)
+        FROM donateur_externe
+        WHERE statut_verification IN (
+            'COMPLET',
+            'VALIDE'
+        )
+          AND nni IS NOT NULL
+          AND nni REGEXP '^[0-9]{10}$'
+          AND nom IS NOT NULL
+          AND TRIM(nom) <> ''
+          AND prenom IS NOT NULL
+          AND TRIM(prenom) <> ''
+          AND carte_identite_recto IS NOT NULL
+          AND TRIM(carte_identite_recto) <> ''
+          AND carte_identite_verso IS NOT NULL
+          AND TRIM(carte_identite_verso) <> ''
+        """);
     }
 
     public long nombreDonateursIncomplets() {
 
         return nombre("""
-            SELECT COUNT(*)
-            FROM donateur_externe
-            WHERE statut_verification = 'INCOMPLET'
-            """);
+        SELECT COUNT(*)
+        FROM donateur_externe
+        WHERE statut_verification <> 'SUSPENDU'
+          AND NOT (
+              statut_verification IN (
+                  'COMPLET',
+                  'VALIDE'
+              )
+              AND nni IS NOT NULL
+              AND nni REGEXP '^[0-9]{10}$'
+              AND nom IS NOT NULL
+              AND TRIM(nom) <> ''
+              AND prenom IS NOT NULL
+              AND TRIM(prenom) <> ''
+              AND carte_identite_recto IS NOT NULL
+              AND TRIM(carte_identite_recto) <> ''
+              AND carte_identite_verso IS NOT NULL
+              AND TRIM(carte_identite_verso) <> ''
+          )
+        """);
     }
 
     public long nombreDonateursSuspendus() {
 
         return nombre("""
-            SELECT COUNT(*)
-            FROM donateur_externe
-            WHERE statut_verification = 'SUSPENDU'
-            """);
+        SELECT COUNT(*)
+        FROM donateur_externe
+        WHERE statut_verification = 'SUSPENDU'
+        """);
     }
-
     // ==========================================
     // MILITANTS
     // ==========================================

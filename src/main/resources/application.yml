@@ -54,3 +54,8 @@ app:
     resend-delay-seconds: 60
     mode-test: ${INSAF_OTP_MODE_TEST:false}
 
+logging:
+  level:
+    org.springframework.security: DEBUG
+    org.springframework.security.web.context: TRACE
+    org.springframework.security.web.FilterChainProxy: TRACE

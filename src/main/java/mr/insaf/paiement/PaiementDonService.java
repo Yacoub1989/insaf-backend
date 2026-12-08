@@ -1,3 +1,4 @@
+
 package mr.insaf.paiement;
 
 import mr.insaf.auth.CurrentUserService;
@@ -18,6 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+
+import mr.insaf.model.DonateurExterne;
+import mr.insaf.model.StatutVerificationDonateur;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -106,12 +110,11 @@ public class PaiementDonService {
             );
         }
 
-        // Vérifier le dossier du donateur externe
-        // avec verrouillage pendant le paiement.
+        // Récupérer et verrouiller le donateur externe.
+        DonateurExterne donateur = null;
 
         if (donateurId != null) {
-
-            var donateur = donateurs
+            donateur = donateurs
                     .findByIdForUpdate(donateurId)
                     .orElseThrow(() ->
                             new ResponseStatusException(
@@ -119,11 +122,11 @@ public class PaiementDonService {
                                     "Donateur introuvable"
                             ));
 
-            if (!donateur.estValide()) {
-
+            if (donateur.getStatutVerification()
+                    == StatutVerificationDonateur.SUSPENDU) {
                 throw new ResponseStatusException(
                         HttpStatus.FORBIDDEN,
-                        "Le dossier du donateur doit être validé"
+                        "Le compte du donateur est suspendu"
                 );
             }
         }
@@ -189,6 +192,19 @@ public class PaiementDonService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Montant du don invalide"
+            );
+        }
+
+        // Vérifier le dossier selon le montant du don.
+
+        if (donateur != null
+                && don.montant.compareTo(seuilValidation) > 0
+                && !donateur.peutFaireUnDon()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Veuillez compléter votre dossier "
+                            + "avant de payer ce don"
             );
         }
 
@@ -491,3 +507,4 @@ public class PaiementDonService {
         );
     }
 }
+

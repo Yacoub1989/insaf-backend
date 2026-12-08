@@ -132,7 +132,7 @@ public class OtpDonateurGenerationService {
                                 maintenant.minusHours(1)
                         );
 
-        if (nombreDemandes >= 5) {
+        if (nombreDemandes >= 15) {
 
             throw new ResponseStatusException(
                     HttpStatus.TOO_MANY_REQUESTS,

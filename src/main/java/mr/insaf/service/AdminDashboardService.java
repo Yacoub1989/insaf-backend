@@ -1,11 +1,11 @@
-
 package mr.insaf.service;
 
 import mr.insaf.repository.DashboardRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import java.util.List;
 
+import java.util.List;
 import java.math.BigDecimal;
 
 @Service
@@ -14,8 +14,8 @@ public class AdminDashboardService {
     private final DashboardRepository repository;
 
     public AdminDashboardService(
-            DashboardRepository repository) {
-
+            DashboardRepository repository
+    ) {
         this.repository = repository;
     }
 
@@ -27,12 +27,19 @@ public class AdminDashboardService {
         // ==========================================
 
         CotisationsVue cotisations = new CotisationsVue(
+
                 repository.totalCotisationsDues(),
+
                 repository.totalCotisationsCollectees(),
+
                 repository.totalCotisationsSimulees(),
+
                 repository.totalCotisationsRestantes(),
+
                 repository.nombreEcheancesPayees(),
+
                 repository.nombreEcheancesNonSoldees(),
+
                 repository.nombreEcheancesEnRetard()
         );
 
@@ -41,24 +48,32 @@ public class AdminDashboardService {
         // ==========================================
 
         DonsVue dons = new DonsVue(
+
                 repository.totalDonsCollectes(),
+
                 repository.totalDonsSimules(),
+
                 repository.nombreDonsEnAttenteValidation(),
+
                 repository.montantDonsEnAttenteValidation(),
+
                 repository.nombreDonsAutorisesNonPayes(),
+
                 repository.nombreDonsRejetes()
         );
 
         // ==========================================
-        // DONATEURS
+        // DONATEURS EXTERNES
         // ==========================================
 
         DonateursVue donateurs = new DonateursVue(
+
                 repository.nombreDonateurs(),
-                repository.nombreDonateursValides(),
-                repository.nombreDonateursEnAttente(),
-                repository.nombreDonateursRejetes(),
+
+                repository.nombreDonateursComplets(),
+
                 repository.nombreDonateursIncomplets(),
+
                 repository.nombreDonateursSuspendus()
         );
 
@@ -75,7 +90,9 @@ public class AdminDashboardService {
                         .add(dons.montantSimule());
 
         RecettesVue recettes = new RecettesVue(
+
                 recettesReelles,
+
                 recettesSimulees
         );
 
@@ -86,12 +103,22 @@ public class AdminDashboardService {
         long nombreMilitants =
                 repository.nombreMilitants();
 
+        // ==========================================
+        // DASHBOARD GLOBAL
+        // ==========================================
+
         return new DashboardVue(
+
                 cotisations,
+
                 dons,
+
                 donateurs,
+
                 recettes,
+
                 nombreMilitants,
+
                 repository.recettesMensuelles()
         );
     }
@@ -101,13 +128,21 @@ public class AdminDashboardService {
     // ==========================================
 
     public record CotisationsVue(
+
             BigDecimal montantDu,
+
             BigDecimal montantCollecte,
+
             BigDecimal montantSimule,
+
             BigDecimal montantRestant,
+
             long nombreEcheancesPayees,
+
             long nombreEcheancesNonSoldees,
+
             long nombreEcheancesEnRetard
+
     ) {}
 
     // ==========================================
@@ -115,12 +150,19 @@ public class AdminDashboardService {
     // ==========================================
 
     public record DonsVue(
+
             BigDecimal montantCollecte,
+
             BigDecimal montantSimule,
+
             long nombreEnAttenteValidation,
+
             BigDecimal montantEnAttenteValidation,
+
             long nombreAutorisesNonPayes,
+
             long nombreRejetes
+
     ) {}
 
     // ==========================================
@@ -128,12 +170,15 @@ public class AdminDashboardService {
     // ==========================================
 
     public record DonateursVue(
+
             long nombreTotal,
-            long nombreValides,
-            long nombreEnAttente,
-            long nombreRejetes,
+
+            long nombreComplets,
+
             long nombreIncomplets,
+
             long nombreSuspendus
+
     ) {}
 
     // ==========================================
@@ -141,8 +186,11 @@ public class AdminDashboardService {
     // ==========================================
 
     public record RecettesVue(
+
             BigDecimal montantReel,
+
             BigDecimal montantSimule
+
     ) {}
 
     // ==========================================
@@ -150,12 +198,19 @@ public class AdminDashboardService {
     // ==========================================
 
     public record DashboardVue(
+
             CotisationsVue cotisations,
+
             DonsVue dons,
+
             DonateursVue donateurs,
+
             RecettesVue recettes,
+
             long nombreMilitants,
+
             List<DashboardRepository.RecettesMensuelles>
                     recettesMensuelles
+
     ) {}
 }

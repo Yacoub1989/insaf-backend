@@ -167,21 +167,70 @@ public class DonateurExterne {
     }
 
     public boolean estValide() {
-        return statutVerification ==
-                StatutVerificationDonateur.VALIDE;
+
+        return dossierComplet()
+                && (
+                statutVerification ==
+                        StatutVerificationDonateur.COMPLET
+
+                        || statutVerification ==
+                        StatutVerificationDonateur.VALIDE
+        );
     }
 
     public boolean dossierComplet() {
-        return nonVide(nni)
+
+        return nni != null
+                && nni.matches("[0-9]{10}")
                 && nonVide(nom)
                 && nonVide(prenom)
                 && nonVide(carteIdentiteRecto)
                 && nonVide(carteIdentiteVerso);
     }
 
-    private boolean nonVide(String valeur) {
-        return valeur != null && !valeur.isBlank();
+// Vérifier si le compte est suspendu.
+
+    public boolean estSuspendu() {
+
+        return statutVerification ==
+                StatutVerificationDonateur.SUSPENDU;
     }
 
-    // Générer les getters et setters
+// Autorisation des dons jusqu'au seuil inclus.
+
+    public boolean peutFaireUnDonSimple() {
+
+        return !estSuspendu();
+    }
+
+// Autorisation de créer un don supérieur au seuil.
+// La validation administrative reste obligatoire.
+
+    public boolean peutFaireUnDonSuperieurAuSeuil() {
+
+        return !estSuspendu() && estValide();
+    }
+
+// Compatibilité avec les services existants.
+
+    public boolean peutFaireUnDon() {
+
+        return peutFaireUnDonSuperieurAuSeuil();
+    }
+
+    public void actualiserStatutDossier() {
+
+        if (estSuspendu()) {
+            return;
+        }
+
+        statutVerification = dossierComplet()
+                ? StatutVerificationDonateur.COMPLET
+                : StatutVerificationDonateur.INCOMPLET;
+    }
+
+    private boolean nonVide(String valeur) {
+
+        return valeur != null && !valeur.isBlank();
+    }
 }

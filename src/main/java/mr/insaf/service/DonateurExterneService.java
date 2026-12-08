@@ -1,3 +1,4 @@
+
 package mr.insaf.service;
 
 import mr.insaf.model.DonateurExterne;
@@ -36,7 +37,9 @@ public class DonateurExterneService {
         this.storageService = storageService;
     }
 
-
+    // ==========================================
+    // RECUPERATION DU DONATEUR
+    // ==========================================
 
     public DonateurExterne recuperer(Long donateurId) {
 
@@ -49,6 +52,10 @@ public class DonateurExterneService {
                 );
     }
 
+    // ==========================================
+    // MODIFICATION DES INFORMATIONS PERSONNELLES
+    // ==========================================
+
     @Transactional
     public DonateurExterne modifierProfil(
             Long donateurId,
@@ -57,34 +64,72 @@ public class DonateurExterneService {
             String prenom
     ) {
 
-    //    DonateurExterne donateur = recuperer(donateurId);
         DonateurExterne donateur =
                 recupererPourModification(donateurId);
 
         verifierModificationAutorisee(donateur);
 
-        if (repository.existsByNniAndIdNot(
-                nni, donateurId
-        )) {
+        // Le NNI doit provenir de l'authentification OTP
+
+        if (donateur.getNni() == null
+                || !donateur.getNni().matches("[0-9]{10}")) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Ce NNI est déjà utilisé"
+                    "Veuillez vous reconnecter avec votre NNI"
             );
         }
 
-        donateur.setNni(nni);
+        // Interdire toute modification du NNI
+
+        if (nni != null
+                && !donateur.getNni().equals(nni.trim())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "La modification du NNI est interdite"
+            );
+        }
+
+        // La pièce d'identité doit être enregistrée
+        // avant les informations personnelles
+
+        if (!documentsDisponibles(donateur)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Veuillez ajouter votre pièce d'identité"
+            );
+        }
+
+        if (nom == null
+                || nom.isBlank()
+                || nom.trim().length() > 120
+                || prenom == null
+                || prenom.isBlank()
+                || prenom.trim().length() > 120) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Veuillez renseigner votre nom et prénom"
+            );
+        }
+
+        // Le NNI n'est jamais modifié ici
+
         donateur.setNom(nom.trim());
         donateur.setPrenom(prenom.trim());
 
-        donateur.setStatutVerification(
-                StatutVerificationDonateur.INCOMPLET
-        );
+        // Calcul automatique du statut
 
-        donateur.setMotifRejet(null);
-        donateur.setDateValidation(null);
+        donateur.actualiserStatutDossier();
 
         return repository.save(donateur);
     }
+
+    // ==========================================
+    // VERIFICATION DES AUTORISATIONS
+    // ==========================================
 
     private void verifierModificationAutorisee(
             DonateurExterne donateur
@@ -92,16 +137,50 @@ public class DonateurExterneService {
 
         var statut = donateur.getStatutVerification();
 
-        if (statut != StatutVerificationDonateur.INCOMPLET
-                && statut != StatutVerificationDonateur.REJETE) {
+        if (statut ==
+                StatutVerificationDonateur.SUSPENDU) {
 
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "La modification du dossier est interdite"
+                    "Votre compte est suspendu"
+            );
+        }
+
+        if (statut ==
+                StatutVerificationDonateur.COMPLET
+
+                || statut ==
+                StatutVerificationDonateur.VALIDE) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Votre dossier est déjà complet"
             );
         }
     }
 
+    // ==========================================
+    // VERIFICATION DES DOCUMENTS
+    // ==========================================
+
+    private boolean documentsDisponibles(
+            DonateurExterne donateur
+    ) {
+
+        return donateur.getCarteIdentiteRecto() != null
+
+                && !donateur.getCarteIdentiteRecto()
+                .isBlank()
+
+                && donateur.getCarteIdentiteVerso() != null
+
+                && !donateur.getCarteIdentiteVerso()
+                .isBlank();
+    }
+
+    // ==========================================
+    // ENREGISTREMENT DES DOCUMENTS S3
+    // ==========================================
 
     @Transactional
     public DonateurExterne enregistrerDocuments(
@@ -110,9 +189,8 @@ public class DonateurExterneService {
             MultipartFile verso
     ) {
 
-        DonateurExterne donateur = recupererPourModification(
-                donateurId
-        );
+        DonateurExterne donateur =
+                recupererPourModification(donateurId);
 
         verifierModificationAutorisee(donateur);
 
@@ -141,20 +219,20 @@ public class DonateurExterneService {
         supprimerEnCasDeRollback(nouveauVerso);
 
         donateur.setCarteIdentiteRecto(nouveauRecto);
+
         donateur.setCarteIdentiteVerso(nouveauVerso);
 
-        donateur.setStatutVerification(
-                StatutVerificationDonateur.INCOMPLET
-        );
+        // Si le nom et le prénom sont déjà renseignés,
+        // le dossier peut devenir automatiquement complet
 
-        donateur.setMotifRejet(null);
-        donateur.setDateValidation(null);
+        donateur.actualiserStatutDossier();
 
         DonateurExterne resultat =
                 repository.saveAndFlush(donateur);
 
-        // Supprimer les anciennes photos uniquement
-        // après validation de la transaction MySQL
+        // Suppression des anciennes photos uniquement
+        // après confirmation de la transaction MySQL
+
         TransactionSynchronizationManager
                 .registerSynchronization(
                         new TransactionSynchronization() {
@@ -162,14 +240,23 @@ public class DonateurExterneService {
                             @Override
                             public void afterCommit() {
 
-                                supprimerSansErreur(ancienRecto);
-                                supprimerSansErreur(ancienVerso);
+                                supprimerSansErreur(
+                                        ancienRecto
+                                );
+
+                                supprimerSansErreur(
+                                        ancienVerso
+                                );
                             }
                         }
                 );
 
         return resultat;
     }
+
+    // ==========================================
+    // VERROUILLAGE DU DONATEUR
+    // ==========================================
 
     private DonateurExterne recupererPourModification(
             Long donateurId
@@ -184,6 +271,10 @@ public class DonateurExterneService {
                 );
     }
 
+    // ==========================================
+    // GESTION DES TRANSACTIONS S3
+    // ==========================================
+
     private void supprimerEnCasDeRollback(String key) {
 
         TransactionSynchronizationManager
@@ -191,9 +282,12 @@ public class DonateurExterneService {
                         new TransactionSynchronization() {
 
                             @Override
-                            public void afterCompletion(int status) {
+                            public void afterCompletion(
+                                    int status
+                            ) {
 
-                                if (status == STATUS_ROLLED_BACK) {
+                                if (status ==
+                                        STATUS_ROLLED_BACK) {
 
                                     supprimerSansErreur(key);
                                 }
@@ -203,6 +297,11 @@ public class DonateurExterneService {
     }
 
     private void supprimerSansErreur(String key) {
+
+        if (key == null || key.isBlank()) {
+
+            return;
+        }
 
         try {
 
@@ -216,6 +315,11 @@ public class DonateurExterneService {
         }
     }
 
+    // ==========================================
+    // ANCIENNE API DE SOUMISSION
+    // Conservée temporairement pour compatibilité
+    // ==========================================
+
     @Transactional
     public DonateurExterne soumettreDossier(
             Long donateurId
@@ -224,7 +328,14 @@ public class DonateurExterneService {
         DonateurExterne donateur =
                 recupererPourModification(donateurId);
 
-        verifierModificationAutorisee(donateur);
+        if (donateur.getStatutVerification() ==
+                StatutVerificationDonateur.SUSPENDU) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Votre compte est suspendu"
+            );
+        }
 
         if (!donateur.dossierComplet()) {
 
@@ -234,12 +345,7 @@ public class DonateurExterneService {
             );
         }
 
-        donateur.setStatutVerification(
-                StatutVerificationDonateur
-                        .EN_ATTENTE_VALIDATION
-        );
-
-        donateur.setMotifRejet(null);
+        donateur.actualiserStatutDossier();
 
         return repository.save(donateur);
     }

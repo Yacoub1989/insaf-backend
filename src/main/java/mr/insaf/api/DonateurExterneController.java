@@ -2,7 +2,6 @@ package mr.insaf.api;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import mr.insaf.auth.CurrentUserService;
@@ -10,14 +9,14 @@ import mr.insaf.model.DonateurExterne;
 import mr.insaf.model.StatutVerificationDonateur;
 import mr.insaf.service.DonateurExterneService;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
-
-import org.springframework.http.MediaType;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.math.BigDecimal;
 
 @RestController
 @RequestMapping("/api/donateurs")
@@ -27,24 +26,33 @@ public class DonateurExterneController {
 
     private final DonateurExterneService service;
 
-    private static final Logger logger =
-            LoggerFactory.getLogger(
-                    DonateurExterneController.class
-            );
+    private final BigDecimal seuilValidation;
 
     public DonateurExterneController(
             CurrentUserService currentUser,
-            DonateurExterneService service
+            DonateurExterneService service,
+
+            @Value("${app.dons.seuil-validation:100000}")
+            BigDecimal seuilValidation
     ) {
+
         this.currentUser = currentUser;
         this.service = service;
+        this.seuilValidation = seuilValidation;
+
+        if (seuilValidation.signum() <= 0) {
+
+            throw new IllegalArgumentException(
+                    "Seuil de validation invalide"
+            );
+        }
     }
 
-    public record ProfilInput(
+    // ==========================================
+    // INFORMATIONS PERSONNELLES
+    // ==========================================
 
-            @NotBlank
-            @Pattern(regexp = "[0-9]{10}")
-            String nni,
+    public record ProfilInput(
 
             @NotBlank
             @Size(max = 120)
@@ -56,17 +64,38 @@ public class DonateurExterneController {
 
     ) {}
 
+    // ==========================================
+    // REPONSE DU PROFIL DONATEUR
+    // ==========================================
+
     public record ProfilResponse(
+
             Long id,
             String telephone,
             String nni,
             String nom,
             String prenom,
+
             boolean rectoDisponible,
             boolean versoDisponible,
+
             StatutVerificationDonateur statutVerification,
-            String motifRejet
+
+            String motifRejet,
+
+            boolean dossierComplet,
+
+            boolean peutFaireUnDon,
+
+            boolean peutFaireUnDonSuperieurAuSeuil,
+
+            BigDecimal seuilValidationDon
+
     ) {}
+
+    // ==========================================
+    // RECUPERER LE PROFIL CONNECTE
+    // ==========================================
 
     @GetMapping("/me")
     public ProfilResponse me() {
@@ -78,6 +107,10 @@ public class DonateurExterneController {
         );
     }
 
+    // ==========================================
+    // ENREGISTRER LE NOM ET LE PRENOM
+    // ==========================================
+
     @PutMapping("/profil")
     public ProfilResponse modifierProfil(
             @Valid @RequestBody ProfilInput input
@@ -88,7 +121,7 @@ public class DonateurExterneController {
         DonateurExterne donateur =
                 service.modifierProfil(
                         donateurId,
-                        input.nni(),
+                        null,
                         input.nom(),
                         input.prenom()
                 );
@@ -96,42 +129,9 @@ public class DonateurExterneController {
         return convertir(donateur);
     }
 
-    private Long requireDonateurId() {
-
-        var user = currentUser.requireUser();
-
-        if (!user.roles().contains("DONATEUR")
-                || user.donateurId() == null) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN
-            );
-        }
-
-        return user.donateurId();
-    }
-
-    private ProfilResponse convertir(
-            DonateurExterne donateur
-    ) {
-
-        return new ProfilResponse(
-                donateur.getId(),
-                donateur.getTelephone(),
-                donateur.getNni(),
-                donateur.getNom(),
-                donateur.getPrenom(),
-                disponible(donateur.getCarteIdentiteRecto()),
-                disponible(donateur.getCarteIdentiteVerso()),
-                donateur.getStatutVerification(),
-                donateur.getMotifRejet()
-        );
-    }
-
-    private boolean disponible(String valeur) {
-
-        return valeur != null && !valeur.isBlank();
-    }
+    // ==========================================
+    // ENREGISTRER LA PIECE D'IDENTITE
+    // ==========================================
 
     @PostMapping(
             value = "/documents",
@@ -157,24 +157,79 @@ public class DonateurExterneController {
         return convertir(donateur);
     }
 
+    // ==========================================
+    // ANCIENNE API CONSERVEE TEMPORAIREMENT
+    // ==========================================
 
     @PostMapping("/soumettre")
     public ProfilResponse soumettreDossier() {
-        logger.info(
-                "SOUMISSION - Entree dans le service 1 : {}",1
-        );
 
         Long donateurId = requireDonateurId();
-
-        logger.info(
-                "SOUMISSION - Entree dans le service : {}",
-                donateurId
-        );
 
         return convertir(
                 service.soumettreDossier(donateurId)
         );
     }
 
+    // ==========================================
+    // VERIFIER LE DONATEUR CONNECTE
+    // ==========================================
 
+    private Long requireDonateurId() {
+
+        var user = currentUser.requireUser();
+
+        if (!user.roles().contains("DONATEUR")
+                || user.donateurId() == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN
+            );
+        }
+
+        return user.donateurId();
+    }
+
+    // ==========================================
+    // CONVERSION DE L'ENTITE EN DTO
+    // ==========================================
+
+    private ProfilResponse convertir(
+            DonateurExterne donateur
+    ) {
+
+        return new ProfilResponse(
+
+                donateur.getId(),
+                donateur.getTelephone(),
+                donateur.getNni(),
+                donateur.getNom(),
+                donateur.getPrenom(),
+
+                disponible(
+                        donateur.getCarteIdentiteRecto()
+                ),
+
+                disponible(
+                        donateur.getCarteIdentiteVerso()
+                ),
+
+                donateur.getStatutVerification(),
+
+                donateur.getMotifRejet(),
+
+                donateur.dossierComplet(),
+
+                donateur.peutFaireUnDonSimple(),
+
+                donateur.peutFaireUnDonSuperieurAuSeuil(),
+
+                seuilValidation
+        );
+    }
+
+    private boolean disponible(String valeur) {
+
+        return valeur != null && !valeur.isBlank();
+    }
 }

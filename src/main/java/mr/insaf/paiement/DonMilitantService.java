@@ -1,3 +1,4 @@
+
 package mr.insaf.paiement;
 
 import mr.insaf.auth.CurrentUserService;
@@ -5,9 +6,11 @@ import mr.insaf.model.Don;
 import mr.insaf.model.MilitantReference;
 import mr.insaf.model.DonateurExterne;
 import mr.insaf.model.StatutValidationDon;
+import mr.insaf.model.StatutVerificationDonateur;
 import mr.insaf.repository.DonRepository;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -78,7 +81,10 @@ public class DonMilitantService {
 
         Don don = new Don();
 
-        // Cas d'un militant
+        // =====================================
+        // CAS D'UN MILITANT
+        // =====================================
+
         if (user.roles().contains("MILITANT")
                 && user.militantId() != null) {
 
@@ -104,21 +110,30 @@ public class DonMilitantService {
 
         }
 
-        // Cas d'un donateur externe
+        // =====================================
+        // CAS D'UN DONATEUR EXTERNE
+        // =====================================
+
         else if (user.roles().contains("DONATEUR")
                 && user.donateurId() != null) {
 
             DonateurExterne donateur =
-                    recupererDonateurValide(
-                            user.donateurId()
+                    recupererDonateurPourCreation(
+                            user.donateurId(),
+                            montant
                     );
 
             don.donateur = donateur;
+
 
             don.nomDonateur = nomComplet(
                     donateur.getPrenom(),
                     donateur.getNom()
             );
+
+            if (don.nomDonateur.isBlank()) {
+                don.nomDonateur = "Donateur #" + donateur.getId();
+            }
 
         } else {
 
@@ -141,12 +156,14 @@ public class DonMilitantService {
         don.description = description;
         don.statut = "EN_ATTENTE";
 
-        // Application du seuil de validation
+        // =====================================
+        // VALIDATION ADMINISTRATIVE DU DON
+        // =====================================
+
         if (montant.compareTo(seuilValidation) > 0) {
 
             don.statutValidation =
-                    StatutValidationDon
-                            .EN_ATTENTE_VALIDATION;
+                    StatutValidationDon.EN_ATTENTE_VALIDATION;
 
         } else {
 
@@ -157,10 +174,18 @@ public class DonMilitantService {
         return vue(dons.saveAndFlush(don));
     }
 
+    // =====================================
+    // HISTORIQUE DES DONS
+    // =====================================
+
     @Transactional(readOnly = true)
     public List<Vue> mesDons() {
 
         var user = currentUser.requireUser();
+
+        System.out.println("SERVICE : mesDons appelé");
+        System.out.println("Roles : " + user.roles());
+        System.out.println("Donateur ID : " + user.donateurId());
 
         if (user.roles().contains("MILITANT")
                 && user.militantId() != null) {
@@ -177,8 +202,12 @@ public class DonMilitantService {
         if (user.roles().contains("DONATEUR")
                 && user.donateurId() != null) {
 
-            recupererDonateurValide(
-                    user.donateurId()
+            // Le dossier peut être incomplet.
+            // Le donateur peut consulter son historique.
+
+            recupererDonateur(
+                    user.donateurId(),
+                    false
             );
 
             return dons
@@ -191,19 +220,37 @@ public class DonMilitantService {
         }
 
         throw new ResponseStatusException(
-                HttpStatus.FORBIDDEN
+                HttpStatus.FORBIDDEN,
+                "Utilisateur non autorisé"
         );
     }
 
-    private DonateurExterne recupererDonateurValide(
-            Long donateurId
+    // =====================================
+    // RECUPERATION DU DONATEUR
+    // =====================================
+
+    private DonateurExterne recupererDonateur(
+            Long donateurId,
+            boolean verrouiller
     ) {
 
-        DonateurExterne donateur =
-                entityManager.find(
-                        DonateurExterne.class,
-                        donateurId
-                );
+        DonateurExterne donateur;
+
+        if (verrouiller) {
+
+            donateur = entityManager.find(
+                    DonateurExterne.class,
+                    donateurId,
+                    LockModeType.PESSIMISTIC_WRITE
+            );
+
+        } else {
+
+            donateur = entityManager.find(
+                    DonateurExterne.class,
+                    donateurId
+            );
+        }
 
         if (donateur == null) {
 
@@ -213,16 +260,54 @@ public class DonMilitantService {
             );
         }
 
-        if (!donateur.estValide()) {
+        if (donateur.getStatutVerification()
+                == StatutVerificationDonateur.SUSPENDU) {
 
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Le dossier du donateur doit être validé"
+                    "Le compte du donateur est suspendu"
             );
         }
 
         return donateur;
     }
+
+    // =====================================
+    // VERIFICATION AVANT CREATION D'UN DON
+    // =====================================
+
+    private DonateurExterne recupererDonateurPourCreation(
+            Long donateurId,
+            BigDecimal montant
+    ) {
+
+        DonateurExterne donateur =
+                recupererDonateur(
+                        donateurId,
+                        true
+                );
+
+        // Le dossier complet est obligatoire
+        // uniquement au-delà de 100 000 MRU.
+
+        if (montant.compareTo(seuilValidation) > 0
+                && !donateur.peutFaireUnDon()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Veuillez compléter votre dossier "
+                            + "pour effectuer un don supérieur à "
+                            + seuilValidation.toPlainString()
+                            + " MRU"
+            );
+        }
+
+        return donateur;
+    }
+
+    // =====================================
+    // VERIFICATION DU MONTANT
+    // =====================================
 
     private void verifierMontant(BigDecimal montant) {
 
