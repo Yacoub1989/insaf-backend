@@ -1,3 +1,4 @@
+
 package mr.insaf.model;
 
 import jakarta.persistence.*;
@@ -17,6 +18,9 @@ public class AuthOtpDonateur {
     @Column(nullable = false, length = 8)
     private String telephone;
 
+    @Column(name = "nni", length = 10)
+    private String nni;
+
     @Column(name = "otp", nullable = false, length = 6)
     private String otp;
 
@@ -28,6 +32,10 @@ public class AuthOtpDonateur {
 
     @Column(nullable = false)
     private int tentatives = 0;
+
+    @Column(nullable = false)
+    private boolean utilise = false;
+
 
     public Long getId() {
         return id;
@@ -53,11 +61,29 @@ public class AuthOtpDonateur {
         this.telephone = telephone;
     }
 
+    public String getNni() {
+        return nni;
+    }
+
+    public void setNni(String nni) {
+        this.nni = nni;
+    }
+
+    public String getOtp() {
+        return otp;
+    }
+
+    public void setOtp(String otp) {
+        this.otp = otp;
+    }
+
     public LocalDateTime getDateCreation() {
         return dateCreation;
     }
 
-    public void setDateCreation(LocalDateTime dateCreation) {
+    public void setDateCreation(
+            LocalDateTime dateCreation
+    ) {
         this.dateCreation = dateCreation;
     }
 
@@ -65,7 +91,9 @@ public class AuthOtpDonateur {
         return dateExpiration;
     }
 
-    public void setDateExpiration(LocalDateTime dateExpiration) {
+    public void setDateExpiration(
+            LocalDateTime dateExpiration
+    ) {
         this.dateExpiration = dateExpiration;
     }
 
@@ -85,21 +113,9 @@ public class AuthOtpDonateur {
         this.utilise = utilise;
     }
 
-    @Column(nullable = false)
-    private boolean utilise = false;
-
     public boolean estExpire() {
+
         return !LocalDateTime.now()
                 .isBefore(dateExpiration);
     }
-
-    public String getOtp() {
-        return otp;
-    }
-
-    public void setOtp(String otp) {
-        this.otp = otp;
-    }
-
-    // Générer les getters et setters
 }

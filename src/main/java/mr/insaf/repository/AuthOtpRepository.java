@@ -57,4 +57,6 @@ public interface AuthOtpRepository
     int supprimerOtpExpires(
             @Param("date") LocalDateTime date
     );
+
+    boolean existsByReference(String reference);
 }

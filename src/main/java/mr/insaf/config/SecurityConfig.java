@@ -292,6 +292,12 @@ public class SecurityConfig {
                             "/api/admin/donateurs/*/rejeter"
                     ).hasRole("ADMIN");
 
+                    access.requestMatchers(
+                            HttpMethod.POST,
+                            "/api/auth/utilisateur/request-otp",
+                            "/api/auth/utilisateur/verify-otp"
+                    ).permitAll();
+
                     // =====================================
 // TABLEAU DE BORD ADMINISTRATEUR
 // =====================================

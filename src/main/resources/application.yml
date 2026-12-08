@@ -52,4 +52,5 @@ app:
     expiration-minutes: 5
     max-attempts: 5
     resend-delay-seconds: 60
+    mode-test: ${INSAF_OTP_MODE_TEST:false}
 
